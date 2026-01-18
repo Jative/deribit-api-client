@@ -1,0 +1,116 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: crypto_db
+    environment:
+      POSTGRES_USER: ${DB_USER:-crypto_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-crypto_password}
+      POSTGRES_DB: ${DB_NAME:-crypto_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-crypto_user}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - crypto_network
+
+  redis:
+    image: redis:7-alpine
+    container_name: crypto_redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - crypto_network
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: crypto_app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: ${DB_USER:-crypto_user}
+      DB_PASSWORD: ${DB_PASSWORD:-crypto_password}
+      DB_NAME: ${DB_NAME:-crypto_db}
+      REDIS_URL: redis://redis:6379/0
+      DERIBIT_API_URL: ${DERIBIT_API_URL:-https://www.deribit.com/api/v2}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./app:/app/app
+      - ./tests:/app/tests
+    networks:
+      - crypto_network
+
+  celery-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: crypto_celery_worker
+    command: celery -A app.tasks.celery_app worker --loglevel=info
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: ${DB_USER:-crypto_user}
+      DB_PASSWORD: ${DB_PASSWORD:-crypto_password}
+      DB_NAME: ${DB_NAME:-crypto_db}
+      REDIS_URL: redis://redis:6379/0
+      DERIBIT_API_URL: ${DERIBIT_API_URL:-https://www.deribit.com/api/v2}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./app:/app/app
+    networks:
+      - crypto_network
+
+  celery-beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: crypto_celery_beat
+    command: celery -A app.tasks.celery_app beat --loglevel=info
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: ${DB_USER:-crypto_user}
+      DB_PASSWORD: ${DB_PASSWORD:-crypto_password}
+      DB_NAME: ${DB_NAME:-crypto_db}
+      REDIS_URL: redis://redis:6379/0
+      DERIBIT_API_URL: ${DERIBIT_API_URL:-https://www.deribit.com/api/v2}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./app:/app/app
+    networks:
+      - crypto_network
+
+volumes:
+  postgres_data:
+
+networks:
+  crypto_network:
+    driver: bridge
