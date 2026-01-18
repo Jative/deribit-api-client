@@ -173,8 +173,8 @@
 
 1. **Клонировать репозиторий**
 ```bash
-git clone <repository-url>
-cd crypto-price-tracker
+git clone deribit-api-client
+cd deribit-api-client
 ```
 
 2. **Создать .env файл**
